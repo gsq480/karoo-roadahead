@@ -4,12 +4,15 @@ import au.com.fjellconsulting.roadahead.core.Ahead
 import au.com.fjellconsulting.roadahead.core.AtJunction
 import au.com.fjellconsulting.roadahead.core.Behind
 import au.com.fjellconsulting.roadahead.core.Block
+import au.com.fjellconsulting.roadahead.core.FieldNumber
 import au.com.fjellconsulting.roadahead.core.FieldSettings
 import au.com.fjellconsulting.roadahead.core.FieldPainter
 import au.com.fjellconsulting.roadahead.core.End
 import au.com.fjellconsulting.roadahead.core.Geo
 import au.com.fjellconsulting.roadahead.core.HgtFolder
+import au.com.fjellconsulting.roadahead.core.KarooNow
 import au.com.fjellconsulting.roadahead.core.Labels
+import au.com.fjellconsulting.roadahead.core.TextSize
 import au.com.fjellconsulting.roadahead.core.Look
 import au.com.fjellconsulting.roadahead.core.Palette
 import au.com.fjellconsulting.roadahead.core.Path
@@ -135,11 +138,27 @@ fun main(args: Array<String>) {
             writePng(listOf(paint(look, 480, 150), paint(look, 480, 300), paint(look, 480, 96), paint(look, 240, 150),
                 paint(Look.Waiting, 480, 150), paint(Look.NoHeights("S36E149.hgt"), 480, 96)), out)
             val options = File("out/field-$i-options.png")
+            val allFour = listOf(FieldNumber.DISTANCE, FieldNumber.CLIMB, FieldNumber.AVERAGE, FieldNumber.STEEPEST)
             writePng(listOf(
-                FieldPainter.paint(look, 480, 128, FieldSettings(showAverage = true, behind = Behind.FIFTH)),
-                FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, showDistance = false, showAverage = true, behind = Behind.FIFTH)),
+                FieldPainter.paint(look, 480, 128, FieldSettings(numbers = allFour, behind = Behind.FIFTH)),
+                FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.CLIMB, FieldNumber.AVERAGE, FieldNumber.STEEPEST), behind = Behind.FIFTH)),
                 FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS))), options)
-            println("drew fix $i to $out and $options")
+            // The Karoo's own grade and elevation slots, played from the ride's recorded altitude:
+            // the grade over the last 50 m ridden, as a stand-in for the Karoo's reading.
+            var back = i
+            while (back > 0 && ride[i].cumM - ride[back].cumM < 50.0) back--
+            val ridden = ride[i].cumM - ride[back].cumM
+            val now = KarooNow(if (ridden >= 15.0) (ride[i].alt - ride[back].alt) / ridden * 100.0 else null, ride[i].alt)
+            val withNow = listOf(FieldNumber.GRADE, FieldNumber.ELEVATION, FieldNumber.AVERAGE, FieldNumber.STEEPEST)
+            val nowOut = File("out/field-$i-now.png")
+            writePng(listOf(
+                FieldPainter.paint(look, 480, 150, FieldSettings(numbers = withNow), now),
+                FieldPainter.paint(look, 480, 150, FieldSettings(numbers = withNow, textSize = TextSize.SMALL), now),
+                FieldPainter.paint(look, 480, 150, FieldSettings(numbers = withNow)),
+                FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.GRADE, FieldNumber.AVERAGE, FieldNumber.STEEPEST)), now),
+                FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.CLIMB, FieldNumber.ELEVATION, FieldNumber.GRADE, FieldNumber.STEEPEST)), now),
+                FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.ELEVATION, FieldNumber.GRADE), imperial = true), now)), nowOut)
+            println("drew fix $i to $out, $options and $nowOut")
         }
         if (look !is Look.Road) continue
         val ahead = look.ahead

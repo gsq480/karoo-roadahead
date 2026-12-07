@@ -7,7 +7,7 @@ account.
 
 ![The Road ahead field at four sizes, and what it shows before you move or with no elevation file](docs/field.png)
 
-This is version 0.4.1, a beta. It has been ridden on a Karoo 3 and tested against recorded
+This is version 0.5.0, a beta. It has been ridden on a Karoo 3 and tested against recorded
 rides. It has not been tested on a Karoo 2. If it gets a road wrong, open an issue and say where.
 
 The page for riders, with pictures and a straight install button: https://karoo-roadahead.pages.dev
@@ -19,8 +19,9 @@ Road Ahead is free. If it's useful to you, you can [leave a tip](https://ko-fi.c
 - The profile of the road ahead, coloured by grade in blocks, with you at the left edge. The
   colours match the Karoo's own climb colours. Downhill is grey. Each block is fixed to the
   road, so it keeps its colour as you ride up to it and through it.
-- The numbers you pick: the distance shown, the climbing inside it, the average grade to the
-  highest point ahead and the steepest pitch.
+- Up to four numbers, in the order you pick: the distance shown, the climbing inside it, the
+  average grade to the highest point ahead, the steepest pitch, and the Karoo's own current grade
+  and elevation.
 - The name of the road it is following.
 - If you want it, the road you've just ridden, in dark grey to the left of you.
 - At a T-junction or a fork it carries on along the likeliest road, or turns left or right first
@@ -58,9 +59,11 @@ To update, press and hold the app's icon on the Karoo and tap **Update**.
 
 1. Open **Road Ahead** and tap **Allow map access**, then **Allow**. The app closes when you
    allow it, so open it again.
-2. Leave the Karoo on Wi-Fi for a minute or two. It fetches the elevation file for where it is,
-   and for anywhere within 30 km. One file is about 12 MB. The Karoo turns Wi-Fi off on a ride,
-   so do this at home, or where you're staying when you travel.
+2. Leave the Karoo on Wi-Fi for a minute or two, somewhere it can find GPS (outside, or by a
+   window). It fetches the elevation file for where it is, and for anywhere within 30 km. One
+   file is about 12 MB. The first fetch needs a GPS fix; after that the Karoo remembers where it
+   last was, so it fetches indoors too. The Karoo turns Wi-Fi off on a ride, so do this at home,
+   or where you're staying when you travel.
 3. Add the field to a ride page: **Profiles**, your profile, **Data Pages**, a page, **Add
    Field**, **ROAD AHEAD**, **Road ahead**.
 
@@ -79,10 +82,12 @@ found, and every setting:
   straight on, then right; the same turning right first; or stop the picture there. This only
   matters where the road you're on doesn't carry on by name or straight ahead.
 - The colours: the Karoo's or Wahoo's.
-- The numbers on the field: any of the distance shown, climbing ahead, average grade to the top
-  and steepest pitch. The average runs from you to the highest point ahead, or down to the lowest
-  when the road only drops. If the numbers don't fit a tile, they shrink, then distance and
-  climbing drop off first.
+- The numbers on the field: four slots, left to right. Each holds one of the distance shown,
+  climbing ahead, average grade to the top, steepest pitch, current grade and current elevation,
+  or None. Current grade and elevation are the Karoo's own readings, the same as its Grade and
+  Elevation fields. The average runs from you to the highest point ahead, or down to the lowest
+  when the road only drops. If the numbers don't fit a tile, they shrink, then drop off in this
+  order: distance, current elevation, climbing, current grade, average.
 - Graph height: fill the tile, or true to the slope, which keeps gentle roads looking gentle.
 - The road behind you: off, a fifth of the field or a third.
 - How far around you to fetch elevation: 10, 30 or 60 km.

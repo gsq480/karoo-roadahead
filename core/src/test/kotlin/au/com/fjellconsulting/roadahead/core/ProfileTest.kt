@@ -239,7 +239,7 @@ class ProfileTest {
 
     @Test fun followsTheRidersSettings() {
         val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
-        val plain = texts(FieldPainter.paint(look, 480, 150, FieldSettings(showClimb = false, showSteepest = false)))
+        val plain = texts(FieldPainter.paint(look, 480, 150, FieldSettings(numbers = listOf(FieldNumber.DISTANCE))))
         assertEquals(listOf("2.0 km"), plain)
         val miles = texts(FieldPainter.paint(look, 480, 150, FieldSettings(imperial = true)))
         assertTrue(miles.contains("1.2 mi") && miles.contains("+328 ft"))
@@ -409,14 +409,14 @@ class ProfileTest {
         val a = ahead(2000.0, End.FAR_ENOUGH)
         fun labels(settings: FieldSettings, w: Int, h: Int) = FieldPainter.paint(Look.Road(a), w, h, settings).shapes.filterIsInstance<Label>()
         // David Garcia's layout D on a half-width tile: climb, average and steepest, all of them.
-        val three = labels(FieldSettings(labels = Labels.ALWAYS, showDistance = false, showAverage = true), 240, 128)
+        val three = labels(FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.CLIMB, FieldNumber.AVERAGE, FieldNumber.STEEPEST)), 240, 128)
         assertEquals(listOf("+100 m", "5 % avg", "5 % max"), three.map { it.runs.joinToString("") { r -> r.text } })
         assertEquals(10f, three.first().x, 0f)
         assertEquals(230f, three.last().x, 0f)
         assertTrue(three.zipWithNext().all { it.first.x < it.second.x })
-        val narrow = labels(FieldSettings(labels = Labels.ALWAYS, showAverage = true), 240, 128).map { it.runs.joinToString("") { r -> r.text } }
+        val narrow = labels(FieldSettings(labels = Labels.ALWAYS, numbers = ALL_FOUR), 240, 128).map { it.runs.joinToString("") { r -> r.text } }
         assertEquals(listOf("+100 m", "5 % avg", "5 % max"), narrow)
-        val wide = labels(FieldSettings(labels = Labels.ALWAYS, showAverage = true), 480, 150).map { it.runs.joinToString("") { r -> r.text } }
+        val wide = labels(FieldSettings(labels = Labels.ALWAYS, numbers = ALL_FOUR), 480, 150).map { it.runs.joinToString("") { r -> r.text } }
         assertEquals(listOf("2.0 km", "+100 m", "5 % avg", "5 % max"), wide)
     }
 
@@ -481,10 +481,78 @@ class ProfileTest {
 
     @Test fun shrinkingTheNumberRowGivesHeightBackToTheGraph() {
         val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
-        val shrunk = FieldPainter.paint(look, 270, 150, FieldSettings(labels = Labels.ALWAYS, showAverage = true))
-        val full = FieldPainter.paint(look, 270, 150, FieldSettings(labels = Labels.ALWAYS, showDistance = false, showClimb = true, showAverage = true, showSteepest = false))
+        val shrunk = FieldPainter.paint(look, 270, 150, FieldSettings(labels = Labels.ALWAYS, numbers = ALL_FOUR))
+        val full = FieldPainter.paint(look, 270, 150, FieldSettings(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.CLIMB, FieldNumber.AVERAGE)))
         fun plotTop(p: Picture) = p.shapes.filterIsInstance<Fill>().minOf { it.ys.min() }
         assertTrue(plotTop(shrunk) < plotTop(full))
+    }
+
+    // The four number slots, and the Karoo's own grade and elevation in them (0.5.0).
+
+    private val ALL_FOUR = listOf(FieldNumber.DISTANCE, FieldNumber.CLIMB, FieldNumber.AVERAGE, FieldNumber.STEEPEST)
+
+    @Test fun slotsAreDrawnInTheRidersOrderSkippingNoneAndRepeats() {
+        val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
+        val s = FieldSettings(numbers = listOf(FieldNumber.STEEPEST, FieldNumber.NONE, FieldNumber.DISTANCE, FieldNumber.STEEPEST))
+        assertEquals(listOf("5 % max", "2.0 km"), texts(FieldPainter.paint(look, 480, 150, s)))
+        val nothing = FieldSettings(numbers = List(4) { FieldNumber.NONE })
+        assertEquals(emptyList<String>(), texts(FieldPainter.paint(look, 480, 150, nothing)))
+        // One number alone sits at the right unless it is the distance.
+        val alone = FieldPainter.paint(look, 480, 150, FieldSettings(numbers = listOf(FieldNumber.CLIMB))).shapes.filterIsInstance<Label>().single()
+        assertEquals(Align.RIGHT, alone.align)
+    }
+
+    @Test fun currentGradeAndElevationAreTheKaroosOwnReadings() {
+        val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
+        val s = FieldSettings(numbers = listOf(FieldNumber.GRADE, FieldNumber.ELEVATION))
+        assertEquals(listOf("7 % now", "612 m alt"), texts(FieldPainter.paint(look, 480, 150, s, KarooNow(6.6, 611.7))))
+        assertEquals(listOf("-3 % now", "2008 ft alt"), texts(FieldPainter.paint(look, 480, 150, s.copy(imperial = true), KarooNow(-3.2, 612.0))))
+        assertEquals(listOf("0 % now", "-4 m alt"), texts(FieldPainter.paint(look, 480, 150, s, KarooNow(-0.3, -4.0))))
+        // Before the Karoo has a reading, the slot says so, as the Karoo's own fields do.
+        assertEquals(listOf("-- % now", "-- m alt"), texts(FieldPainter.paint(look, 480, 150, s)))
+        assertEquals(listOf("-- % now", "-- ft alt"), texts(FieldPainter.paint(look, 480, 150, s.copy(imperial = true))))
+    }
+
+    @Test fun numbersThatDoNotFitDropOffInTheSetOrder() {
+        val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
+        fun paint(grade: Double?, vararg n: FieldNumber) =
+            FieldPainter.paint(look, 240, 128, FieldSettings(labels = Labels.ALWAYS, numbers = n.toList()), KarooNow(grade, 612.0))
+        // Elevation, then climbing, go before current grade.
+        assertEquals(listOf("6 % now", "5 % max"), texts(paint(6.0, FieldNumber.CLIMB, FieldNumber.ELEVATION, FieldNumber.GRADE, FieldNumber.STEEPEST)))
+        // Current grade goes before the average, and steepest stays.
+        assertEquals(listOf("5 % avg", "5 % max"), texts(paint(6.0, FieldNumber.GRADE, FieldNumber.AVERAGE, FieldNumber.STEEPEST)))
+    }
+
+    @Test fun theKaroosReadingsChangingNeverMoveTheRow() {
+        val look = Look.Road(ahead(2000.0, End.FAR_ENOUGH))
+        val s = FieldSettings(numbers = listOf(FieldNumber.GRADE, FieldNumber.ELEVATION, FieldNumber.AVERAGE, FieldNumber.STEEPEST))
+        fun row(now: KarooNow) = FieldPainter.paint(look, 480, 150, s, now).shapes.filterIsInstance<Label>().map { Triple(it.x, it.align, it.runs[0].size) }
+        val still = row(KarooNow(4.0, 612.0))
+        // Four fit on a full-width tile by shrinking, never below three quarters.
+        assertEquals(4, still.size)
+        assertTrue(still.all { it.third >= 30f && it.third < 40f })
+        // A steep descent, a high road, and no reading yet all keep the same places and size.
+        assertEquals(still, row(KarooNow(-14.0, 1840.0)))
+        assertEquals(still, row(KarooNow()))
+        // On a half-width tile too: current grade stays dropped whatever it reads, rather than coming and going.
+        for (grade in listOf(null, 3.0, -1.0, 12.0)) {
+            val half = FieldPainter.paint(look, 240, 128, s.copy(labels = Labels.ALWAYS, numbers = listOf(FieldNumber.GRADE, FieldNumber.AVERAGE, FieldNumber.STEEPEST)), KarooNow(grade, 612.0))
+            assertEquals(listOf("5 % avg", "5 % max"), texts(half))
+        }
+    }
+
+    @Test fun storedSlotsAndOldTickBoxesBothBecomeFourSlots() {
+        assertNull(FieldNumber.parse(null))
+        assertEquals(listOf(FieldNumber.GRADE, FieldNumber.NONE, FieldNumber.ELEVATION, FieldNumber.STEEPEST), FieldNumber.parse("GRADE,NONE,ELEVATION,STEEPEST"))
+        // A name a later version wrote, or a short list, still gives four slots.
+        assertEquals(listOf(FieldNumber.CLIMB, FieldNumber.NONE, FieldNumber.NONE, FieldNumber.NONE), FieldNumber.parse("CLIMB,POWER"))
+        // A rider who never touched the tick boxes keeps the same three numbers.
+        assertEquals(FieldNumber.DEFAULT, FieldNumber.fromTicks(distance = true, climb = true, average = false, steepest = true))
+        // David's layout D.
+        assertEquals(listOf(FieldNumber.CLIMB, FieldNumber.AVERAGE, FieldNumber.STEEPEST, FieldNumber.NONE),
+            FieldNumber.fromTicks(distance = false, climb = true, average = true, steepest = true))
+        assertEquals(ALL_FOUR, FieldNumber.fromTicks(distance = true, climb = true, average = true, steepest = true))
+        assertEquals(List(4) { FieldNumber.NONE }, FieldNumber.fromTicks(distance = false, climb = false, average = false, steepest = false))
     }
 
 }

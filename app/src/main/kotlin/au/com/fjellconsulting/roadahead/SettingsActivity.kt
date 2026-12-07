@@ -2,12 +2,14 @@ package au.com.fjellconsulting.roadahead
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -20,6 +22,7 @@ import android.widget.TextView
 import au.com.fjellconsulting.roadahead.core.FieldPainter
 import au.com.fjellconsulting.roadahead.core.AtJunction
 import au.com.fjellconsulting.roadahead.core.Behind
+import au.com.fjellconsulting.roadahead.core.FieldNumber
 import au.com.fjellconsulting.roadahead.core.GraphHeight
 import au.com.fjellconsulting.roadahead.core.Labels
 import au.com.fjellconsulting.roadahead.core.TextSize
@@ -105,11 +108,8 @@ class SettingsActivity : Activity() {
         page.addView(text("This is for a T-junction or a fork, where the road you're on doesn't carry on by name or straight ahead. The likeliest road is the one with the same name, otherwise the smallest turn. Carrying on always shows the full distance. Past the first guess the picture is dimmer, with a tick where the guessing starts.", 14f, GREY))
 
         page.addView(heading("Numbers on the field"))
-        page.addView(check("Distance shown", prefs.showDistance).apply { setOnClickListener { prefs.showDistance = isChecked } })
-        page.addView(check("Climbing ahead", prefs.showClimb).apply { setOnClickListener { prefs.showClimb = isChecked } })
-        page.addView(check("Average grade to the top", prefs.showAverage).apply { setOnClickListener { prefs.showAverage = isChecked } })
-        page.addView(check("Steepest pitch ahead", prefs.showSteepest).apply { setOnClickListener { prefs.showSteepest = isChecked } })
-        page.addView(text("Average grade runs from you to the highest point ahead, or down to the lowest when the road only drops. If the numbers don't fit a tile, they shrink, then distance and climbing drop off first.", 14f, GREY))
+        for (slot in 0 until FieldNumber.SLOTS) page.addView(slotPicker(slot))
+        page.addView(text("Left to right along the top of the field. Pick None to leave a slot empty. Current grade and current elevation are the Karoo's own readings, the same as its Grade and Elevation fields. Average grade runs from you to the highest point ahead, or down to the lowest when the road only drops. If the numbers don't fit a tile, they shrink, then drop off in this order: distance, current elevation, climbing, current grade, average.", 14f, GREY))
 
         page.addView(heading("Graph height"))
         page.addView(choices(GraphHeight.values().map { it.label }, GraphHeight.values().indexOf(prefs.graphHeight)) { prefs.graphHeight = GraphHeight.values()[it] })
@@ -128,8 +128,7 @@ class SettingsActivity : Activity() {
         page.addView(Button(this).apply {
             text = "Fetch now"
             setOnClickListener {
-                val at = app.engine.lastAt
-                if (at != null) app.download.consider(at, force = true)
+                app.download.fetchNow()
                 showStatus()
             }
         })
@@ -171,7 +170,7 @@ class SettingsActivity : Activity() {
                 intent.getFloatExtra("lat", 0f).toDouble(), intent.getFloatExtra("lng", 0f).toDouble(),
                 intent.getFloatExtra("course", 0f).toDouble())
         }
-        if (intent.getBooleanExtra("fetch", false)) roadAhead.engine.lastAt?.let { roadAhead.download.consider(it, force = true) }
+        if (intent.getBooleanExtra("fetch", false)) roadAhead.download.fetchNow()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -182,6 +181,7 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        roadAhead.download.fromLastPlace()
         clock.post(tick)
     }
 
@@ -196,7 +196,7 @@ class SettingsActivity : Activity() {
         val maps = when {
             !engine.mapsAllowed -> "Maps: not allowed yet. Tap Allow map access."
             engine.mapFiles.isEmpty() -> "Maps: none found. Download a region in the Karoo's own settings."
-            else -> "Maps: ${engine.mapFiles.size} found."
+            else -> "Road maps: ${engine.mapFiles.size} found (the Karoo's own)."
         }
         val held = app.download.held()
         val elevation = if (held.isEmpty()) "Elevation: no files yet." else "Elevation: ${held.size} file${if (held.size == 1) "" else "s"}."
@@ -247,6 +247,28 @@ class SettingsActivity : Activity() {
         textSize = 18f
         setTextColor(Color.WHITE)
         isChecked = on
+    }
+
+    /** One number slot: shows what is in it, and a tap opens the list to pick from. */
+    private fun slotPicker(slot: Int) = Button(this).apply {
+        val prefs = roadAhead.prefs
+        val picks = FieldNumber.values()
+        fun show() { text = "Number ${slot + 1}: ${prefs.numbers[slot].label}" }
+        show()
+        isAllCaps = false
+        textSize = 18f
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setOnClickListener {
+            AlertDialog.Builder(this@SettingsActivity)
+                .setTitle("Number ${slot + 1}")
+                .setSingleChoiceItems(picks.map { it.label }.toTypedArray(), picks.indexOf(prefs.numbers[slot])) { dialog, which ->
+                    prefs.setNumber(slot, picks[which])
+                    show()
+                    showStatus()
+                    dialog.dismiss()
+                }
+                .show()
+        }
     }
 
     private fun choices(labels: List<String>, picked: Int, onPick: (Int) -> Unit) = RadioGroup(this).apply {

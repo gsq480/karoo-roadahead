@@ -31,6 +31,7 @@ class RoadAheadApp : Application() {
         engine = Engine(this)
         download = HeightsDownload(this, engine.heightsDir)
         engine.start()
+        download.fromLastPlace()
     }
 }
 

@@ -3,10 +3,12 @@ package au.com.fjellconsulting.roadahead
 import android.content.Context
 import au.com.fjellconsulting.roadahead.core.AtJunction
 import au.com.fjellconsulting.roadahead.core.Behind
+import au.com.fjellconsulting.roadahead.core.FieldNumber
 import au.com.fjellconsulting.roadahead.core.FieldSettings
 import au.com.fjellconsulting.roadahead.core.GraphHeight
 import au.com.fjellconsulting.roadahead.core.Labels
 import au.com.fjellconsulting.roadahead.core.Palette
+import au.com.fjellconsulting.roadahead.core.Pt
 import au.com.fjellconsulting.roadahead.core.TextSize
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -56,19 +58,22 @@ class Prefs(context: Context) {
             changed()
         }
 
-    var showClimb: Boolean
-        get() = store.getBoolean("show_climb", true)
-        set(value) {
-            store.edit().putBoolean("show_climb", value).apply()
-            changed()
-        }
+    /**
+     * The four number slots, left to right. Up to 0.4.2 these were four tick boxes; a rider who
+     * set them gets what they ticked, in the order it was drawn. The old keys are left in place.
+     */
+    var numbers: List<FieldNumber>
+        get() = FieldNumber.parse(store.getString("numbers", null)) ?: FieldNumber.fromTicks(
+            distance = store.getBoolean("show_distance", true),
+            climb = store.getBoolean("show_climb", true),
+            average = store.getBoolean("show_average", false),
+            steepest = store.getBoolean("show_steepest", true))
+        set(value) { store.edit().putString("numbers", value.joinToString(",") { it.name }).apply(); changed() }
 
-    var showSteepest: Boolean
-        get() = store.getBoolean("show_steepest", true)
-        set(value) {
-            store.edit().putBoolean("show_steepest", value).apply()
-            changed()
-        }
+    /** Put [pick] in slot [slot], counted from 0 at the left. */
+    fun setNumber(slot: Int, pick: FieldNumber) {
+        numbers = numbers.toMutableList().also { it[slot] = pick }
+    }
 
     /** When the field carries its words and numbers. A half-width tile is all graph unless this says Always. */
     var labels: Labels
@@ -86,16 +91,6 @@ class Prefs(context: Context) {
             changed()
         }
 
-    /** Show the distance in view along the top. On unless the rider unticks it. */
-    var showDistance: Boolean
-        get() = store.getBoolean("show_distance", true)
-        set(value) { store.edit().putBoolean("show_distance", value).apply(); changed() }
-
-    /** Show the average grade to the highest point ahead. Off until the rider ticks it. */
-    var showAverage: Boolean
-        get() = store.getBoolean("show_average", false)
-        set(value) { store.edit().putBoolean("show_average", value).apply(); changed() }
-
     /** Whether the graph fills the tile or keeps its true scale. */
     var graphHeight: GraphHeight
         get() = runCatching { GraphHeight.valueOf(store.getString("graph_height", null) ?: "FILL") }.getOrDefault(GraphHeight.FILL)
@@ -108,7 +103,8 @@ class Prefs(context: Context) {
 
     /** Everything the field's look depends on, for the field and both previews alike. */
     fun fieldSettings(imperial: Boolean) = FieldSettings(
-        palette, showClimb, showSteepest, imperial, labels, textSize, showDistance, showAverage, graphHeight, behind)
+        palette = palette, imperial = imperial, labels = labels, textSize = textSize, numbers = numbers,
+        graphHeight = graphHeight, behind = behind)
 
     /**
      * At a T-junction or a fork: carry on along the likeliest road, or the leftmost or rightmost,
@@ -129,6 +125,20 @@ class Prefs(context: Context) {
         set(value) {
             store.edit().putInt("fetch_km", value).apply()
             changed()
+        }
+
+    /**
+     * Where the Karoo last had a GPS fix, kept so elevation can be fetched indoors, where there's
+     * often no fix. It stays on the Karoo. Not a setting, so it doesn't call the listeners.
+     */
+    var lastPlace: Pt?
+        get() = store.getString("last_place", null)?.split(',')?.let { parts ->
+            val lat = parts.getOrNull(0)?.toDoubleOrNull()
+            val lng = parts.getOrNull(1)?.toDoubleOrNull()
+            if (lat == null || lng == null) null else Pt(lat, lng)
+        }
+        set(value) {
+            store.edit().putString("last_place", value?.let { "${it.lat},${it.lng}" }).apply()
         }
 
     companion object {

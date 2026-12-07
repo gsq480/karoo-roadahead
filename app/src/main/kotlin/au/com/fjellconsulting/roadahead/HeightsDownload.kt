@@ -60,11 +60,33 @@ class HeightsDownload(private val app: RoadAheadApp, private val dir: File) {
         return out
     }
 
+    /**
+     * Fetch now, from the settings screen. Uses the live fix, or else the last place the Karoo had
+     * one: indoors there's often no fix, and up to 0.4.2 the button then did nothing and said nothing.
+     */
+    fun fetchNow() {
+        val at = app.engine.lastAt ?: app.prefs.lastPlace
+        if (at == null) {
+            status = NO_FIX
+            return
+        }
+        consider(at, force = true)
+    }
+
+    /** With no live fix yet, try the last place the Karoo had one: the app has just started, or the settings screen opened. */
+    fun fromLastPlace() {
+        if (app.engine.lastAt != null) return
+        app.prefs.lastPlace?.let { consider(it) }
+    }
+
     /** Called with each GPS fix. Fetches what's missing, if there's Wi-Fi, and not more than once a minute. */
     fun consider(p: Pt, force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastTryMs < RETRY_MS) return
         lastTryMs = now
+        // Saved at most once a minute, and only once the Karoo has moved a kilometre.
+        val saved = app.prefs.lastPlace
+        if (saved == null || Geo.metres(saved, p) > 1000.0) app.prefs.lastPlace = p
         val missing = needed(p, app.prefs.fetchKm).filter { !File(dir, it).isFile && !knownMissing(it) }
         if (missing.isEmpty()) {
             if (force) status = "Nothing to fetch: every file for here is on the Karoo."
@@ -134,5 +156,6 @@ class HeightsDownload(private val app: RoadAheadApp, private val dir: File) {
     private companion object {
         const val BASE = "https://elevation-tiles-prod.s3.amazonaws.com/skadi"
         const val RETRY_MS = 60_000L
+        const val NO_FIX = "No GPS fix yet, so Road Ahead doesn't know where to fetch. Take the Karoo outside on Wi-Fi until it finds GPS."
     }
 }

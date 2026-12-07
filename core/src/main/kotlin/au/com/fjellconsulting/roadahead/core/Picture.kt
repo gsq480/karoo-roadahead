@@ -36,16 +36,57 @@ enum class TextSize(val label: String) {
     SMALL("Small"),
 }
 
+/**
+ * What a rider can put in each of the field's four number slots, left to right along the top.
+ * Current grade and current elevation are the Karoo's own readings; the rest come from the map.
+ */
+enum class FieldNumber(val label: String) {
+    NONE("None"),
+    DISTANCE("Distance shown"),
+    CLIMB("Climbing ahead"),
+    AVERAGE("Average grade to the top"),
+    STEEPEST("Steepest pitch ahead"),
+    GRADE("Current grade"),
+    ELEVATION("Current elevation");
+
+    companion object {
+        const val SLOTS = 4
+
+        /** The numbers a new install shows: the same three that were ticked by default up to 0.4.2. */
+        val DEFAULT = listOf(DISTANCE, CLIMB, STEEPEST, NONE)
+
+        /**
+         * When the numbers don't fit a tile even shrunk, these drop off first, in this order.
+         * Steepest never does. Distance, then climbing, was the whole rule up to 0.4.2.
+         */
+        internal val DROP_ORDER = listOf(DISTANCE, ELEVATION, CLIMB, GRADE, AVERAGE)
+
+        /** The slots as the settings store keeps them: four names, comma separated. Null when nothing is stored. */
+        fun parse(stored: String?): List<FieldNumber>? {
+            if (stored == null) return null
+            val picked = stored.split(',').map { name -> values().firstOrNull { it.name == name.trim() } ?: NONE }
+            return (picked + List(SLOTS) { NONE }).take(SLOTS)
+        }
+
+        /** The slots for a rider who set tick boxes up to 0.4.2: what they ticked, in the order it was drawn. */
+        fun fromTicks(distance: Boolean, climb: Boolean, average: Boolean, steepest: Boolean): List<FieldNumber> {
+            val on = listOfNotNull(DISTANCE.takeIf { distance }, CLIMB.takeIf { climb }, AVERAGE.takeIf { average }, STEEPEST.takeIf { steepest })
+            return on + List(SLOTS - on.size) { NONE }
+        }
+    }
+}
+
+/** The Karoo's own grade and elevation readings, for those two slots. Null until the Karoo has one. */
+data class KarooNow(val gradePct: Double? = null, val elevationM: Double? = null)
+
 /** What a rider can change about the field, from the app's settings screen. */
 data class FieldSettings(
     val palette: Palette = Palette.KAROO,
-    val showClimb: Boolean = true,
-    val showSteepest: Boolean = true,
     val imperial: Boolean = false,
     val labels: Labels = Labels.BIG_TILES,
     val textSize: TextSize = TextSize.LARGE,
-    val showDistance: Boolean = true,
-    val showAverage: Boolean = false,
+    /** The four number slots, left to right. */
+    val numbers: List<FieldNumber> = FieldNumber.DEFAULT,
     val graphHeight: GraphHeight = GraphHeight.FILL,
     val behind: Behind = Behind.OFF,
 )
@@ -87,6 +128,12 @@ object Units {
 
     fun climb(m: Double, imperial: Boolean): Pair<String, String> =
         if (imperial) "+${(m * 3.28084).roundToInt()}" to "ft" else "+${m.roundToInt()}" to "m"
+
+    /** Height above sea level. The unit says "alt", so it can't be read as a distance. */
+    fun elevation(m: Double, imperial: Boolean): Pair<String, String> =
+        if (imperial) "${(m * 3.28084).roundToInt()}" to elevationUnit(true) else "${m.roundToInt()}" to elevationUnit(false)
+
+    fun elevationUnit(imperial: Boolean): String = if (imperial) "ft alt" else "m alt"
 }
 
 /**
@@ -104,14 +151,30 @@ object FieldPainter {
     /** The least room between two numbers along the top. */
     private const val NUMBER_GAP = 8f
 
-    private enum class ReadingKind { DISTANCE, CLIMB, AVERAGE, STEEPEST }
-    private class Reading(val value: Pair<String, String>, val kind: ReadingKind)
+    private class Reading(val value: Pair<String, String>, val kind: FieldNumber)
+
+    /** What a slot shows while the Karoo has no reading for it, as the Karoo's own fields do. */
+    private const val NO_READING = "--"
+
+    /** A grade as a whole number, with no "-0". */
+    private fun whole(pct: Double) = "%.0f".format(pct).let { if (it == "-0") "0" else it }
+
+    /**
+     * The Karoo's own readings change every second. Each is laid out as if it were at least this
+     * wide, so the row doesn't shrink, drop a number or shift as they change, and the settings
+     * preview, which has no reading, shows what the road will. The map's numbers use their own width.
+     */
+    private fun reserve(kind: FieldNumber): String = when (kind) {
+        FieldNumber.GRADE -> "-10"
+        FieldNumber.ELEVATION -> "8888"
+        else -> ""
+    }
 
     /**
      * About how wide a bold character is, as a share of the text's size: the wider of the font
      * the Karoo draws with (Roboto) and the one the Mac draws the website's pictures with
-     * (Helvetica Neue), measured 2026-11-17. Never narrower than the real thing, so numbers
-     * placed by it can't touch.
+     * (Helvetica Neue), measured 2026-11-17, and for n, o and w ("now") 2026-11-21. Never
+     * narrower than the real thing, so numbers placed by it can't touch.
      */
     private fun charWidth(c: Char): Float = when (c) {
         in '0'..'9' -> 0.58f
@@ -124,13 +187,17 @@ object FieldPainter {
         'i' -> 0.27f
         'f', 't' -> 0.36f
         'g' -> 0.62f
+        'n' -> 0.6f
+        'o' -> 0.62f
+        'w' -> 0.82f
         else -> 0.58f
     }
 
     private fun textWidth(text: String, size: Float): Float = text.sumOf { charWidth(it).toDouble() }.toFloat() * size
 
-    fun paint(look: Look, w: Int, h: Int, settings: FieldSettings): Picture = when (look) {
-        is Look.Road -> road(look.ahead, w, h, settings)
+    /** @param now the Karoo's own readings, for the current grade and current elevation slots. */
+    fun paint(look: Look, w: Int, h: Int, settings: FieldSettings, now: KarooNow = KarooNow()): Picture = when (look) {
+        is Look.Road -> road(look.ahead, w, h, settings, now)
         Look.Waiting -> message(w, h, "Start riding", "to see the road ahead", settings.textSize)
         Look.NoRoad -> message(w, h, "No road here", "nothing mapped nearby", settings.textSize)
         Look.NoMap -> message(w, h, "No map here", "download this region's map", settings.textSize)
@@ -154,7 +221,7 @@ object FieldPainter {
         return Picture(w, h, shapes)
     }
 
-    private fun road(a: Ahead, w: Int, h: Int, s: FieldSettings): Picture {
+    private fun road(a: Ahead, w: Int, h: Int, s: FieldSettings, now: KarooNow): Picture {
         val shapes = ArrayList<Shape>()
         val tall = h >= 220
         val tiny = h < 110
@@ -192,19 +259,26 @@ object FieldPainter {
             tall -> 86f
             else -> numberBase + 9f
         }
-        // The numbers the rider ticked, always in the same order. If they don't fit across the
-        // tile they shrink, to three quarters of their size at most, and if they still don't fit,
-        // distance drops off first, then climbing. A shrunk row gives its height back to the graph.
+        // The numbers in the rider's slots, left to right. If they don't fit across the tile
+        // they shrink, to three quarters of their size at most, and if they still don't fit, they
+        // drop off in [FieldNumber.DROP_ORDER]. A shrunk row gives its height back to the graph.
         val steepest = a.steepestPct()?.let { max(0.0, it) }
         val candidates = ArrayList<Reading>()
-        if (words && s.showDistance) candidates += Reading(Units.distance(a.wantM, s.imperial), ReadingKind.DISTANCE)
-        if (words && s.showClimb) candidates += Reading(Units.climb(a.climbM, s.imperial), ReadingKind.CLIMB)
-        if (words && s.showAverage) {
-            val rounded = "%.0f".format(a.averageToTopPct()).let { if (it == "-0") "0" else it }
-            candidates += Reading(rounded to "% avg", ReadingKind.AVERAGE)
+        if (words) for (kind in s.numbers.distinct()) {
+            val value: Pair<String, String>? = when (kind) {
+                FieldNumber.NONE -> null
+                FieldNumber.DISTANCE -> Units.distance(a.wantM, s.imperial)
+                FieldNumber.CLIMB -> Units.climb(a.climbM, s.imperial)
+                FieldNumber.AVERAGE -> whole(a.averageToTopPct()) to "% avg"
+                FieldNumber.STEEPEST -> steepest?.let { "%.0f".format(it) to "% max" }
+                FieldNumber.GRADE -> (now.gradePct?.let { whole(it) } ?: NO_READING) to "% now"
+                FieldNumber.ELEVATION -> now.elevationM?.let { Units.elevation(it, s.imperial) }
+                    ?: (NO_READING to Units.elevationUnit(s.imperial))
+            }
+            if (value != null) candidates += Reading(value, kind)
         }
-        if (words && s.showSteepest && steepest != null) candidates += Reading("%.0f".format(steepest) to "% max", ReadingKind.STEEPEST)
-        fun estimated(n: Reading, size: Float) = textWidth(n.value.first, size) + textWidth(" " + n.value.second, size * unitScale)
+        fun estimated(n: Reading, size: Float) =
+            max(textWidth(n.value.first, size), textWidth(reserve(n.kind), size)) + textWidth(" " + n.value.second, size * unitScale)
         val room = w - 20f
         fun gaps(ns: List<Reading>) = (ns.size - 1) * NUMBER_GAP
         fun required(ns: List<Reading>, size: Float) = ns.sumOf { estimated(it, size).toDouble() }.toFloat() + gaps(ns)
@@ -215,9 +289,10 @@ object FieldPainter {
             // The text's width grows with its size, so this size fills the room exactly.
             val fit = big * (room - gaps(numbers)) / (required(numbers, big) - gaps(numbers))
             if (fit >= big * 0.75f) { numberSize = fit; break }
-            val drop = numbers.indexOfFirst { it.kind == ReadingKind.DISTANCE }.takeIf { it >= 0 }
-                ?: numbers.indexOfFirst { it.kind == ReadingKind.CLIMB }
-            if (drop < 0) { numberSize = big * 0.75f; break }
+            val drop = FieldNumber.DROP_ORDER.firstNotNullOfOrNull { kind ->
+                numbers.indexOfFirst { it.kind == kind }.takeIf { it >= 0 }
+            }
+            if (drop == null) { numberSize = big * 0.75f; break }
             numbers.removeAt(drop)
         }
         val numberY = numberBase + (numberSize - big)
@@ -234,7 +309,7 @@ object FieldPainter {
             val widths = numbers.map { estimated(it, numberSize) }
             if (numbers.size == 1) {
                 // One number alone: distance at the left, as it always sat, anything else at the right.
-                val align = if (numbers[0].kind == ReadingKind.DISTANCE) Align.LEFT else Align.RIGHT
+                val align = if (numbers[0].kind == FieldNumber.DISTANCE) Align.LEFT else Align.RIGHT
                 val x = if (align == Align.LEFT) 10f else w - 10f
                 shapes += Label(listOf(Run(numbers[0].value.first, numberSize, WHITE), Run(" " + numbers[0].value.second, numberSize * unitScale, GREY)), x, numberY, align)
             } else {
