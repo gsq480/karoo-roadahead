@@ -258,6 +258,8 @@ class ProfileTest {
         assertEquals(22f, FieldPainter.paint(Look.Waiting, 480, 150, FieldSettings()).shapes.filterIsInstance<Label>().last().runs[0].size)
         assertEquals(17f, FieldPainter.paint(Look.Waiting, 480, 150, FieldSettings(textSize = TextSize.SMALL)).shapes.filterIsInstance<Label>().last().runs[0].size)
         assertEquals(listOf("No elevation here"), texts(FieldPainter.paint(Look.NoHeights("S36E149.hgt"), 480, 80, FieldSettings())))
+        // A taller tile names the file to fetch, so a rider away from home knows what's missing.
+        assertEquals(listOf("ROAD AHEAD", "No elevation here", "fetch S36E150 in Road Ahead"), texts(FieldPainter.paint(Look.NoHeights("S36E150.hgt"), 480, 150, FieldSettings())))
     }
 
     // The tracker.

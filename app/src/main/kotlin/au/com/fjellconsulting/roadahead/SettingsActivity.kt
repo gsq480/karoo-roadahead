@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -133,11 +134,30 @@ class SettingsActivity : Activity() {
             }
         })
 
+        page.addView(heading("Going somewhere?"))
+        val place = EditText(this).apply {
+            hint = "A town, such as Vincentia"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setHintTextColor(GREY)
+            isSingleLine = true
+        }
+        page.addView(place)
+        page.addView(Button(this).apply {
+            text = "Fetch for this place"
+            setOnClickListener {
+                app.download.fetchFor(place.text.toString())
+                showStatus()
+            }
+        })
+        page.addView(text("The Karoo can't fetch elevation on a ride, and Fetch now only knows where the Karoo has been. Before a trip, type where you're going and fetch it here on Wi-Fi.", 14f, GREY))
+
         page.addView(heading("Where the data comes from"))
         page.addView(text(
             "Roads: the Karoo's own offline maps, which are built from OpenStreetMap (© OpenStreetMap contributors, ODbL).\n" +
                 "Elevation: Terrain Tiles on AWS Open Data, built from SRTM, Geoscience Australia and other public sources.\n" +
-                "Map reading: Mapsforge (LGPL-3.0).",
+                "Map reading: Mapsforge (LGPL-3.0).\n" +
+                "Place search: Nominatim (© OpenStreetMap contributors, ODbL).",
             14f, GREY))
 
         // Riders see this screen, not the README, so the credit and the tip link live here too.

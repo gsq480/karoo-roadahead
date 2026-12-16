@@ -66,6 +66,8 @@ To update, press and hold the app's icon on the Karoo and tap **Update**.
    or where you're staying when you travel.
 3. Add the field to a ride page: **Profiles**, your profile, **Data Pages**, a page, **Add
    Field**, **ROAD AHEAD**, **Road ahead**.
+4. Before a trip, type where you're going under **Going somewhere?** and tap **Fetch for this
+   place**, on Wi-Fi. Otherwise the field says **No elevation here** and names the file it needs.
 
 The field says **Start riding** until you have moved about 8 m. With no elevation file for where
 you are, it says so and draws nothing.
@@ -92,6 +94,7 @@ found, and every setting:
 - The road behind you: off, a fifth of the field or a third.
 - How far around you to fetch elevation: 10, 30 or 60 km.
 - The elevation files held, each with **Delete**, and **Fetch now**.
+- **Going somewhere?**: type a town and fetch its elevation files before you travel.
 
 Units follow the Karoo's rider profile.
 

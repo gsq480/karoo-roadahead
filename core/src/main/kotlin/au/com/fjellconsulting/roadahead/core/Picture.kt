@@ -201,7 +201,7 @@ object FieldPainter {
         Look.Waiting -> message(w, h, "Start riding", "to see the road ahead", settings.textSize)
         Look.NoRoad -> message(w, h, "No road here", "nothing mapped nearby", settings.textSize)
         Look.NoMap -> message(w, h, "No map here", "download this region's map", settings.textSize)
-        is Look.NoHeights -> message(w, h, "No elevation here", "connect to Wi-Fi to fetch it", settings.textSize)
+        is Look.NoHeights -> message(w, h, "No elevation here", "fetch ${look.file.removeSuffix(".hgt")} in Road Ahead", settings.textSize)
     }
 
     /** A field with words in place of a picture. */

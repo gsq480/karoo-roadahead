@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import kotlin.math.floor
@@ -27,7 +29,7 @@ import kotlin.math.sqrt
  * The source is Terrain Tiles on AWS Open Data: free, public, no key.
  *
  * The Karoo turns Wi-Fi off during a ride, so this does its work at home, or at the hotel when
- * you travel.
+ * you travel. Before a trip, [fetchFor] fetches the files for a place typed on the settings screen.
  */
 class HeightsDownload(private val app: RoadAheadApp, private val dir: File) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -71,6 +73,66 @@ class HeightsDownload(private val app: RoadAheadApp, private val dir: File) {
             return
         }
         consider(at, force = true)
+    }
+
+    /**
+     * Fetch for a place you're going to, typed on the settings screen, such as "Vincentia". The
+     * place is looked up on OpenStreetMap's Nominatim, then its files are fetched as if the Karoo
+     * were there. Nothing is saved as the Karoo's own place.
+     */
+    fun fetchFor(place: String) {
+        val query = place.trim()
+        if (query.isEmpty()) {
+            status = "Type a place first, such as a town."
+            return
+        }
+        if (!onWifi()) {
+            status = "Connect the Karoo to Wi-Fi first, then fetch for $query."
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            status = "Still fetching. Try again in a minute."
+            return
+        }
+        status = "Looking up $query..."
+        scope.launch {
+            try {
+                val found = lookUp(query)
+                if (found == null) {
+                    status = "Couldn't find $query. Try the nearest town."
+                    return@launch
+                }
+                val (p, name) = found
+                val missing = needed(p, app.prefs.fetchKm).filter { !File(dir, it).isFile && !knownMissing(it) }
+                if (missing.isEmpty()) {
+                    status = "Every file for $name is already on the Karoo."
+                    return@launch
+                }
+                status = "Found $name. Fetching ${missing.joinToString()}..."
+                for (file in missing) fetch(file)
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    /** A place's position and full name from Nominatim, or null if nothing matched or the lookup failed. */
+    private fun lookUp(query: String): Pair<Pt, String>? = try {
+        val url = URL("$NOMINATIM?format=json&limit=1&q=" + URLEncoder.encode(query, "UTF-8"))
+        val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 15_000
+        // Nominatim's usage policy asks every app to name itself.
+        conn.setRequestProperty("User-Agent", "RoadAhead (github.com/gsq480/karoo-roadahead)")
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val hits = JSONArray(body)
+        if (hits.length() == 0) null else hits.getJSONObject(0).let {
+            Pt(it.getString("lat").toDouble(), it.getString("lon").toDouble()) to it.getString("display_name").split(",").take(2).joinToString(",").trim()
+        }
+    } catch (e: Exception) {
+        Log.w(Engine.TAG, "place lookup failed", e)
+        null
     }
 
     /** With no live fix yet, try the last place the Karoo had one: the app has just started, or the settings screen opened. */
@@ -155,6 +217,7 @@ class HeightsDownload(private val app: RoadAheadApp, private val dir: File) {
 
     private companion object {
         const val BASE = "https://elevation-tiles-prod.s3.amazonaws.com/skadi"
+        const val NOMINATIM = "https://nominatim.openstreetmap.org/search"
         const val RETRY_MS = 60_000L
         const val NO_FIX = "No GPS fix yet, so Road Ahead doesn't know where to fetch. Take the Karoo outside on Wi-Fi until it finds GPS."
     }
