@@ -10,6 +10,7 @@ import au.com.fjellconsulting.roadahead.core.Labels
 import au.com.fjellconsulting.roadahead.core.Palette
 import au.com.fjellconsulting.roadahead.core.Pt
 import au.com.fjellconsulting.roadahead.core.TextSize
+import au.com.fjellconsulting.roadahead.core.WithRoute
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -118,6 +119,11 @@ class Prefs(context: Context) {
             store.edit().putString("junction", value.name).apply()
             changed()
         }
+
+    /** With a route loaded on the Karoo: show the route, or keep guessing as with no route. */
+    var withRoute: WithRoute
+        get() = runCatching { WithRoute.valueOf(store.getString("with_route", null) ?: "SHOW") }.getOrDefault(WithRoute.SHOW)
+        set(value) { store.edit().putString("with_route", value.name).apply(); changed() }
 
     /** Elevation files are fetched for everywhere within this many kilometres of the Karoo. */
     var fetchKm: Int

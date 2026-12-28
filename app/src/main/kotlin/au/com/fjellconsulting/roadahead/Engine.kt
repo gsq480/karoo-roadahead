@@ -10,8 +10,12 @@ import au.com.fjellconsulting.roadahead.core.Geo
 import au.com.fjellconsulting.roadahead.core.HgtFolder
 import au.com.fjellconsulting.roadahead.core.Look
 import au.com.fjellconsulting.roadahead.core.MapRoads
+import au.com.fjellconsulting.roadahead.core.Polyline
 import au.com.fjellconsulting.roadahead.core.Pt
+import au.com.fjellconsulting.roadahead.core.Route
 import au.com.fjellconsulting.roadahead.core.Tracker
+import au.com.fjellconsulting.roadahead.core.WithRoute
+import io.hammerhead.karooext.models.OnNavigationState
 import io.hammerhead.karooext.models.OnLocationChanged
 import io.hammerhead.karooext.models.UserProfile
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +50,10 @@ class Engine(private val app: RoadAheadApp) {
     private var tracker: Tracker? = null
     private var last: Fix? = null
     private var demoUntilMs = 0L
+
+    /** The route loaded on the Karoo, whatever the setting, and what it was made from. */
+    @Volatile private var loaded: Route? = null
+    private var loadedKey: String? = null
 
     private val shown = MutableStateFlow<Look>(Look.Waiting)
 
@@ -84,13 +92,59 @@ class Engine(private val app: RoadAheadApp) {
             imperial = profile.preferredUnit.distance == UserProfile.PreferredUnit.UnitType.IMPERIAL
             again()
         }
+        app.karoo.addConsumer { event: OnNavigationState ->
+            scope.launch { navigation(event.state) }
+        }
         app.prefs.listen { again() }
     }
 
     /** Work the picture out again from the last fix: a setting changed. */
     fun again() {
-        scope.launch { last?.let { take(it) } }
+        scope.launch {
+            useRoute()
+            last?.let { take(it) }
+        }
     }
+
+    /**
+     * A route was loaded, changed or cleared on the Karoo. The Karoo sends its navigation state
+     * again as you ride, so a route is only read again when its line changes. A route ridden in
+     * reverse comes as the forward line with a flag, and is turned round here.
+     */
+    private fun navigation(state: OnNavigationState.NavigationState) {
+        val key = when (state) {
+            is OnNavigationState.NavigationState.NavigatingRoute -> "route ${state.reversed} ${state.routePolyline}"
+            is OnNavigationState.NavigationState.NavigatingToDestination -> "to ${state.polyline}"
+            else -> null
+        }
+        if (key == loadedKey) return
+        loadedKey = key
+        loaded = when (state) {
+            is OnNavigationState.NavigationState.NavigatingRoute -> state.routePolyline?.let { line ->
+                val pts = Polyline.decode(line)
+                Route(if (state.reversed) pts.asReversed() else pts, state.name)
+            }
+            is OnNavigationState.NavigationState.NavigatingToDestination -> state.polyline?.let { Route(Polyline.decode(it), null) }
+            else -> null
+        }?.takeIf { it.points.size >= 2 }
+        Log.i(TAG, loaded?.let { "route loaded: ${it.name ?: "no name"}, %.1f km, ${it.points.size} points".format(it.lengthM / 1000.0) } ?: "no route loaded")
+        useRoute()
+        last?.let { take(it) }
+    }
+
+    /** Hand the tracker the loaded route, unless the rider has asked to keep guessing. */
+    private fun useRoute() {
+        tracker?.route = if (app.prefs.withRoute == WithRoute.SHOW) loaded else null
+    }
+
+    /** Whether a route is loaded on the Karoo, and whether the field is following it. For the status screen. */
+    val routeStatus: String
+        get() = when {
+            loaded == null -> "No route loaded."
+            app.prefs.withRoute == WithRoute.GUESS -> "Route loaded, set to keep guessing."
+            tracker?.onRoute == true -> "Following the loaded route."
+            else -> "Route loaded. You're not on it, so it's guessing."
+        }
 
     /** Look for map files again: the rider has just allowed access. */
     fun reopenMaps() {
@@ -116,7 +170,7 @@ class Engine(private val app: RoadAheadApp) {
     fun demo(lat: Double, lng: Double, course: Double) {
         scope.launch {
             demoUntilMs = SystemClock.elapsedRealtime() + 60_000L
-            tracker?.forget()
+            tracker?.restart()
             val at = Pt(lat, lng)
             // Two fixes a few metres apart are what tell the tracker which way it's heading.
             take(Fix(Geo.offset(at, course + 180.0, 24.0), null))
@@ -146,6 +200,7 @@ class Engine(private val app: RoadAheadApp) {
         roads = opened
         mapFiles = opened.fileNames
         tracker = Tracker(opened, heights)
+        useRoute()
         Log.i(TAG, "opened ${opened.fileCount} of ${files.size} map files")
     }
 
@@ -179,6 +234,7 @@ class Engine(private val app: RoadAheadApp) {
                 End.LOOP -> "then it comes back round"
                 End.NO_MAP -> "then the map ends"
                 End.NO_HEIGHTS -> "then the elevation files end"
+                End.ROUTE_ENDS -> "then the route ends"
             }
             val guess = it.guessFromM?.let { g -> ", a guess past the junction in %.0f m".format(g) } ?: ""
             "%s, %.0f m of %.0f m shown, %.0f m of climbing, %.0f%% average to the top, %s%s".format(it.roadName ?: "a road with no name", it.lengthM, it.wantM, it.climbM, it.averageToTopPct(), stop, guess)

@@ -28,6 +28,7 @@ import au.com.fjellconsulting.roadahead.core.GraphHeight
 import au.com.fjellconsulting.roadahead.core.Labels
 import au.com.fjellconsulting.roadahead.core.TextSize
 import au.com.fjellconsulting.roadahead.core.Palette
+import au.com.fjellconsulting.roadahead.core.WithRoute
 
 /**
  * The app's one screen. The top says what Road Ahead has found on this Karoo: maps, elevation
@@ -107,6 +108,10 @@ class SettingsActivity : Activity() {
         page.addView(heading("At a junction"))
         page.addView(choices(AtJunction.values().map { it.label }, AtJunction.values().indexOf(prefs.junction)) { prefs.junction = AtJunction.values()[it] })
         page.addView(text("This is for a T-junction or a fork, where the road you're on doesn't carry on by name or straight ahead. The likeliest road is the one with the same name, otherwise the smallest turn. Carrying on always shows the full distance. Past the first guess the picture is dimmer, with a tick where the guessing starts.", 14f, GREY))
+
+        page.addView(heading("With a route loaded"))
+        page.addView(choices(WithRoute.values().map { it.label }, WithRoute.values().indexOf(prefs.withRoute)) { prefs.withRoute = WithRoute.values()[it] })
+        page.addView(text("Show the route draws the route you loaded, or the way to a place you're navigating to, instead of a guess. Off the route it guesses again, and goes back to the route when you rejoin it.", 14f, GREY))
 
         page.addView(heading("Numbers on the field"))
         for (slot in 0 until FieldNumber.SLOTS) page.addView(slotPicker(slot))
@@ -220,7 +225,7 @@ class SettingsActivity : Activity() {
         }
         val held = app.download.held()
         val elevation = if (held.isEmpty()) "Elevation: no files yet." else "Elevation: ${held.size} file${if (held.size == 1) "" else "s"}."
-        status.text = "$maps\n$elevation ${app.download.status}\n\nRight now: ${engine.describe(engine.look.value)}.\n" +
+        status.text = "$maps\n$elevation ${app.download.status}\n\nRight now: ${engine.describe(engine.look.value)}.\n${engine.routeStatus}\n" +
             "Showing ${app.prefs.wantKm} km. Add the Road ahead field to a ride page under ROAD AHEAD."
         allow.visibility = if (engine.mapsAllowed) View.GONE else View.VISIBLE
         val settings = app.prefs.fieldSettings(engine.imperial)

@@ -1,14 +1,15 @@
 # Road Ahead
 
 A Hammerhead Karoo extension with one ride field, **Road ahead**: the elevation profile of the
-road in front of you, with no route loaded. It guesses the road ahead from the one you're on, as
-Wahoo's route-less Summit view does. It runs entirely on the Karoo: no phone, no server, no
-account.
+road in front of you. With no route loaded, it guesses the road ahead from the one you're on, as
+Wahoo's route-less Summit view does. With a route loaded, it shows the route. It runs entirely on
+the Karoo: no phone, no server, no account.
 
 ![The Road ahead field at four sizes, and what it shows before you move or with no elevation file](docs/field.png)
 
-This is version 0.5.0, a beta. It has been ridden on a Karoo 3 and tested against recorded
-rides. It has not been tested on a Karoo 2. If it gets a road wrong, open an issue and say where.
+This is version 0.6.0, a beta. It has been ridden on a Karoo 3 and tested against recorded
+rides. Route following has been checked on a Karoo 3 at the desk with a real route, not yet on a
+ride. It has not been tested on a Karoo 2. If it gets a road wrong, open an issue and say where.
 
 The page for riders, with pictures and a straight install button: https://karoo-roadahead.pages.dev
 
@@ -39,9 +40,13 @@ Road Ahead is free. If it's useful to you, you can [leave a tip](https://ko-fi.c
 - The graph fills the tile, so small rises are easy to see. A flat road still runs through the
   middle, a climb starts low and a descent starts high.
 - On a half-width tile it is the graph alone, unless you ask for words on every tile.
+- With a route loaded, or while the Karoo navigates you to a place, it shows the route in place of
+  a guess, with the route's name, and says **route ends** where the route finishes. Leave the
+  route and it guesses again; rejoin it and it goes back to the route. Out-and-backs, laps and
+  routes ridden in reverse all work. To keep guessing with a route loaded, change **With a route
+  loaded**.
 
-Tap the field to step between 2, 5 and 10 km. It works with or without a route, and before you
-press start.
+Tap the field to step between 2, 5 and 10 km. It works before you press start.
 
 ## Install
 
@@ -83,6 +88,7 @@ found, and every setting:
 - At a junction: carry on along the likeliest road; carry on turning left if you can, then
   straight on, then right; the same turning right first; or stop the picture there. This only
   matters where the road you're on doesn't carry on by name or straight ahead.
+- With a route loaded: show the route (the default), or keep guessing as if no route were loaded.
 - The colours: the Karoo's or Wahoo's.
 - The numbers on the field: four slots, left to right. Each holds one of the distance shown,
   climbing ahead, average grade to the top, steepest pitch, current grade and current elevation,
@@ -102,7 +108,9 @@ Units follow the Karoo's rider profile.
 
 - It predicts one road. Past a junction it is a guess: the road with the same name, otherwise
   the smallest turn, or the side you picked. Turn the other way and the picture jumps. Load a route when you need to be
-  sure.
+  sure: the field then shows the route.
+- Off a loaded route it guesses the road you're on. It doesn't follow the Karoo's line back to
+  the route.
 - Set to stop at junctions, in suburbs the profile is often shorter than the distance you asked
   for.
 - A road that carries on only as a service road, into a car park or a driveway, still ends
@@ -110,6 +118,8 @@ Units follow the Karoo's rider profile.
 - The elevation grid is 30 m. Off-road, under heavy tree cover and in cuttings, expect the
   shape to be right and the pitch numbers to be soft.
 - It doesn't detect climbs or send alerts. The Karoo's Climber does both with no route.
+- Its battery use hasn't been measured. Since 0.6.0 it only redraws when the picture changes, and
+  every 2 seconds when only the graph has moved.
 
 Against nine recorded rides (454 km), the predicted heights sat a median 1.5 to 3.0 m from the
 altitude the ride recorded. Carrying on through junctions, the field showed the full 2 km 88% of
@@ -137,8 +147,16 @@ roads, it showed the full 2 km 89% of the time.
    one is worked out when you leave it. Nothing is worked out while you're stopped. The coloured
    blocks sit at fixed places along the road, and each keeps the grade it was given until you
    turn onto another road or change the distance shown.
+5. **Ride the route** (`core/.../Route.kt`). The Karoo hands over a loaded route as an encoded line.
+   While you're within reach of it and heading its way, the road in hand is the route itself, cut
+   off a stretch at a time as you ride it. Off it, the guessing takes over, and it looks for the
+   route again every 25 m. Where a route passes the same spot twice, it takes the stretch after
+   where you were last.
+6. **Draw only what changed** (`core/.../PictureSignature.kt`). A picture that would look the same
+   on screen isn't drawn or sent to the Karoo again. When only the graph has moved, the field
+   redraws every 2 seconds; words and numbers still update every second.
 
-Every number those rules turn on is in `core/.../Rules.kt`.
+Most numbers those rules turn on are in `core/.../Rules.kt`.
 
 The roads come from the Karoo's own offline maps, which are Mapsforge files in
 `/sdcard/offline/maps`. Only the storage permission opens that folder, so the app targets

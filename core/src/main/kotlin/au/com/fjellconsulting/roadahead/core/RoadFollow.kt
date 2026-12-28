@@ -17,6 +17,8 @@ enum class End {
     NO_MAP,
     /** The road carries on into an area with no elevation file. */
     NO_HEIGHTS,
+    /** The loaded route finishes here. */
+    ROUTE_ENDS,
 }
 
 /**

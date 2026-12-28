@@ -2,11 +2,11 @@
   "label": "Road Ahead",
   "packageName": "au.com.fjellconsulting.roadahead",
   "latestApkUrl": "https://github.com/gsq480/karoo-roadahead/releases/latest/download/roadahead.apk",
-  "latestVersion": "0.5.1",
-  "latestVersionCode": 11,
+  "latestVersion": "0.6.0",
+  "latestVersionCode": 12,
   "developer": "Glen Sinnott",
-  "description": "One ride field: the elevation profile of the road in front of you, with no route loaded. It guesses the road ahead from the one you're on, reads the roads from the Karoo's own offline map, and fetches elevation over Wi-Fi. Tap the field to step between 2, 5 and 10 km.",
-  "releaseNotes": "Going somewhere? on the settings screen: type a town and tap Fetch for this place on Wi-Fi, and the elevation files for that place download before you leave. The field now names the file it's missing, such as fetch S36E150 in Road Ahead.",
+  "description": "One ride field: the elevation profile of the road in front of you. With no route loaded it guesses the road ahead from the one you're on; with a route loaded it shows the route. It reads the roads from the Karoo's own offline map and fetches elevation over Wi-Fi. Tap the field to step between 2, 5 and 10 km.",
+  "releaseNotes": "New: route following. With a route loaded, or navigating to a place, the field shows the route instead of a guess. Off the route it guesses, and it goes back to the route when you rejoin it. New setting: With a route loaded. The field also redraws less: only when the picture changes, and every 2 seconds when only the graph moves. Route following has been checked at the desk with a real route, not yet on a ride.",
   "screenshotUrls": [
     "https://github.com/gsq480/karoo-roadahead/releases/latest/download/field.png"
   ],

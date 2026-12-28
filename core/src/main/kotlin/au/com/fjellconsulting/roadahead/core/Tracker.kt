@@ -64,6 +64,31 @@ class Tracker(
             }
         }
 
+    /**
+     * The route loaded on the Karoo, or null for none. While you ride it, the road in hand is the
+     * route itself, not a guess. Setting a different one drops the road in hand.
+     */
+    var route: Route? = null
+        set(value) {
+            if (field !== value) {
+                field = value
+                routeM = null
+                lookedAt = null
+                forget()
+            }
+        }
+
+    /** Whether the road in hand is a stretch of the route, and where on the route it starts. */
+    private var fromRoute = false
+    private var routeStartM = 0.0
+    /** Where on the route you were last. */
+    private var routeM: Double? = null
+    /** Where the route was last looked for while you were off it. */
+    private var lookedAt: Pt? = null
+
+    /** Whether the road in hand is the loaded route. For the status screen and the tests. */
+    val onRoute: Boolean get() = fromRoute && path != null
+
     /** How many times a new road has been worked out. For the status screen and the tests. */
     var predictions = 0
         private set
@@ -96,6 +121,12 @@ class Tracker(
 
         val current = path
         val held = hold(p, heading)
+        val r = route
+        if (r != null && rideRoute(r, p, heading, current, held, wantM)) {
+            val prof = profile ?: return Look.NoHeights(HgtFile.nameFor(p))
+            trail.add(p, prof.heightAt(posM))
+            return Look.Road(slice(prof, wantM, behindM))
+        }
         // A lap of a circuit runs on too, once you're on the circuit: without this its end crept
         // towards you with no label.
         val short = current != null && current.lengthM - posM < wantM &&
@@ -110,6 +141,7 @@ class Tracker(
             val next = follow.follow(snapped.spot, wantM + EXTRA_M, junction)
             predictions++
             path = next
+            fromRoute = false
             // Running on along the same road, the blocks keep their places and their colours.
             // On a new road they start again.
             if (held && current != null) {
@@ -131,14 +163,71 @@ class Tracker(
         path = null
         profile = null
         predictedAt = null
+        fromRoute = false
         grades.clear()
+    }
+
+    /**
+     * Start again as if just switched on: no road in hand and no heading. For the desk demo, which
+     * jumps the Karoo somewhere new, so the jump itself isn't taken as the way you're heading.
+     */
+    fun restart() {
+        forget()
+        anchor = null
+        course = null
+        lookedAt = null
+        routeM = null
     }
 
     private fun forget(look: Look): Look {
         path = null
         profile = null
+        fromRoute = false
         grades.clear()
         return look
+    }
+
+    /**
+     * Ride the loaded route while you're on it. True when the road in hand is now the route's;
+     * false hands over to the guessing.
+     */
+    private fun rideRoute(r: Route, p: Pt, heading: Double, current: Path?, held: Boolean, wantM: Double): Boolean {
+        if (fromRoute && current != null && held) {
+            routeM = routeStartM + posM
+            if (current.end == End.FAR_ENOUGH && current.lengthM - posM < wantM) {
+                why = "ran short"
+                useRoute(r, routeStartM + posM, wantM, p)
+            }
+            return true
+        }
+        // Not on the route yet, or on a guess beside it: look for it once you've moved, so GPS
+        // wander at the lights costs nothing and a long route isn't searched every second. Just
+        // off it, look straight away: at the turn of an out-and-back the way back is the route too.
+        val justLeft = fromRoute && current != null
+        val moved = lookedAt?.let { Geo.metres(it, p) >= LOOK_M } ?: true
+        if (!justLeft && !moved) return false
+        lookedAt = p
+        val at = r.locate(p, heading, rules.snapRadiusM, rules.snapMaxAngle, routeM) ?: return false
+        why = if (justLeft) "on the route further on" else "on the route"
+        useRoute(r, at, wantM, p)
+        return true
+    }
+
+    /** Make the route from [fromM] on the road in hand. */
+    private fun useRoute(r: Route, fromM: Double, wantM: Double, p: Pt) {
+        val next = r.cut(fromM, wantM + EXTRA_M)
+        predictions++
+        predictedAt = p
+        // On the route the blocks are counted from the route's start, so they keep their places
+        // and colours from one stretch to the next. Coming from a guess they start again.
+        if (!fromRoute) grades.clear()
+        baseM = fromM
+        routeStartM = fromM
+        routeM = fromM
+        posM = 0.0
+        path = next
+        fromRoute = true
+        profile = builder.build(next)
     }
 
     /** True when the fix is still on the predicted road and heading along it. Moves the position up. */
@@ -238,5 +327,7 @@ class Tracker(
         const val AHEAD_M = 400.0
         /** Heights this far from the end of a prediction that runs on are final: past the smoothing's reach. */
         const val SETTLED_M = 150.0
+        /** Off the route, it is looked for again each time you've ridden this far. */
+        const val LOOK_M = 25.0
     }
 }

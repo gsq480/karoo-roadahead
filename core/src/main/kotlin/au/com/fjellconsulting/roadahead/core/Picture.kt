@@ -404,6 +404,7 @@ object FieldPainter {
             End.ROAD_ENDS -> "road ends"
             End.NO_MAP -> "map ends"
             End.NO_HEIGHTS -> "no elevation"
+            End.ROUTE_ENDS -> "route ends"
             End.FAR_ENOUGH, End.LOOP -> null
         }
         if (reason != null && a.lengthM < a.wantM - 1.0) {

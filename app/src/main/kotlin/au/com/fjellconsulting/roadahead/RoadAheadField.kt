@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.widget.RemoteViews
 import au.com.fjellconsulting.roadahead.core.Ahead
 import au.com.fjellconsulting.roadahead.core.End
@@ -12,6 +13,8 @@ import au.com.fjellconsulting.roadahead.core.FieldSettings
 import au.com.fjellconsulting.roadahead.core.KarooNow
 import au.com.fjellconsulting.roadahead.core.Look
 import au.com.fjellconsulting.roadahead.core.Picture
+import au.com.fjellconsulting.roadahead.core.signature
+import au.com.fjellconsulting.roadahead.core.wordsSignature
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.ViewEmitter
 import io.hammerhead.karooext.models.DataType
@@ -57,6 +60,10 @@ class RoadAheadField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
             val m = point?.values?.get(DataType.Field.PRESSURE_ELEVATION) ?: point?.singleValue
             now.update { it.copy(elevationM = m) }
         }
+        // The last picture sent, so one that would look the same on screen isn't drawn and sent again.
+        var shown: Long? = null
+        var shownWords: Long? = null
+        var drawnAt = 0L
         val job = app.scope.launch {
             combine(app.engine.look, now) { look, readings -> look to readings }.conflate().collect { (look, readings) ->
                 val picture = when {
@@ -64,11 +71,22 @@ class RoadAheadField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                     look == Look.NoMap && app.engine.mapFiles.isEmpty() -> FieldPainter.message(w, h, "No maps found", "download a region on the Karoo", app.prefs.textSize)
                     else -> FieldPainter.paint(look, w, h, settings(app), readings)
                 }
+                val signature = picture.signature()
+                if (signature == shown) return@collect
+                val words = picture.wordsSignature()
+                if (words == shownWords) {
+                    // Only the profile moved: a pixel or two a second, so every other second will do.
+                    val wait = drawnAt + PROFILE_REDRAW_MS - SystemClock.elapsedRealtime()
+                    if (wait > 0) delay(wait)
+                }
+                shown = signature
+                shownWords = words
                 val bitmap = withContext(Dispatchers.Default) { Draw.bitmap(picture) }
                 emitter.updateView(RemoteViews(context.packageName, R.layout.field_road).apply {
                     setImageViewBitmap(R.id.road_image, bitmap)
                     setOnClickPendingIntent(R.id.road_image, tap(context))
                 })
+                drawnAt = SystemClock.elapsedRealtime()
                 // The Karoo takes a new picture about once a second. While this waits, only the
                 // newest look is kept.
                 delay(REDRAW_MS)
@@ -94,6 +112,9 @@ class RoadAheadField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     companion object {
         const val TYPE_ID = "road"
         private const val REDRAW_MS = 1_000L
+
+        /** How often the field redraws when only the profile has moved, not the words or numbers. */
+        private const val PROFILE_REDRAW_MS = 2_000L
 
         /** A rolling 2 km with one proper pinch in it, for the page editor's preview. */
         private val SAMPLE = Ahead(
